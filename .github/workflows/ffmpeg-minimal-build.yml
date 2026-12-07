@@ -28,11 +28,6 @@ jobs:
             bin: ffmpeg
             arch: arm64
             triplet: arm64-osx
-          - target: macos-x64
-            os: macos-15-intel
-            bin: ffmpeg
-            arch: x86_64
-            triplet: x64-osx
     env:
       FFMPEG_VERSION: ${{ inputs.ffmpeg_version }}
       BIN: ${{ matrix.bin }}
@@ -54,6 +49,7 @@ jobs:
             mingw-w64-x86_64-freetype
             mingw-w64-x86_64-fontconfig
             mingw-w64-x86_64-fribidi
+            mingw-w64-x86_64-libiconv
 
       - name: 安装 macOS 工具和静态字幕库
         if: runner.os == 'macOS'
@@ -80,7 +76,8 @@ jobs:
           tar -xJf ffmpeg.tar.xz -C src --strip-components=1
           cd src
           if [[ "$RUNNER_OS" == Windows ]]; then
-            platform=(--extra-ldflags=-static --extra-cflags=-DFRIBIDI_LIB_STATIC --extra-libs=-lstdc++)
+            # Fontconfig 的静态依赖链经过 GLib/libintl，需要在末尾补齐 libiconv。
+            platform=(--extra-ldflags=-static --extra-cflags=-DFRIBIDI_LIB_STATIC "--extra-libs=-lstdc++ -liconv")
             jobs=$(nproc)
           else
             unset PKG_CONFIG_PATH

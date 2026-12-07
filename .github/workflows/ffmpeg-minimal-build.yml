@@ -22,17 +22,14 @@ jobs:
         include:
           - target: windows-x64
             os: windows-latest
-            shell: msys2 {0}
             bin: ffmpeg.exe
           - target: macos-arm64
             os: macos-latest
-            shell: bash
             bin: ffmpeg
             arch: arm64
             triplet: arm64-osx
           - target: macos-x64
             os: macos-15-intel
-            shell: bash
             bin: ffmpeg
             arch: x86_64
             triplet: x64-osx
@@ -72,9 +69,10 @@ jobs:
             libass freetype 'fontconfig[core]' fribidi zlib
           echo "STATIC_PREFIX=$RUNNER_TEMP/fflibs/$TRIPLET" >> "$GITHUB_ENV"
 
-      - name: 下载官方源码并编译
-        shell: ${{ matrix.shell }}
+      - name: 准备构建脚本
+        shell: bash
         run: |
+          cat > ffmpeg-build.sh <<'BUILD'
           set -euo pipefail
           [[ "$FFMPEG_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]
           curl -fLsS --retry 3 -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
@@ -106,6 +104,17 @@ jobs:
             }
           make -j"$jobs" "$BIN"
           cp "$BIN" "../out/$BIN"
+          BUILD
+
+      - name: 下载官方源码并编译（Windows）
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash ./ffmpeg-build.sh
+
+      - name: 下载官方源码并编译（macOS）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash ./ffmpeg-build.sh
 
       - name: 验证 macOS 架构与动态依赖
         if: runner.os == 'macOS'

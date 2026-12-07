@@ -1,0 +1,175 @@
+# 极致精简版 FFmpeg 构建流水线
+# 目标：生成只保留「容器解析 + H.264/HEVC 解码 + PNG 截图 + 字幕烧录」能力的单文件 ffmpeg
+# 产物：
+#   - Windows x64：out/ffmpeg.exe（MinGW 全静态链接）
+#   - macOS arm64：out/ffmpeg（第三方库静态链接，系统库仍为动态）
+name: FFmpeg 精简构建
+
+on:
+  # 仅支持在 GitHub Actions 页面手动触发，避免每次提交都触发十几分钟的编译
+  workflow_dispatch:
+    inputs:
+      ffmpeg_version:
+        description: 'FFmpeg 版本号（对应 https://ffmpeg.org/releases/ 下的 ffmpeg-<版本>.tar.xz）'
+        required: false
+        default: '7.1.1'
+
+env:
+  # 允许手动指定版本，未填写时回落到默认版本
+  FFMPEG_VERSION: ${{ github.event.inputs.ffmpeg_version || '7.1.1' }}
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows x64
+            artifact: ffmpeg-windows-x64
+            bin: ffmpeg.exe
+          - os: macos-latest
+            name: macOS arm64
+            artifact: ffmpeg-macos-arm64
+            bin: ffmpeg
+        # 如需 Intel Mac 产物，可再追加一条（注意 macOS 13 runner 已逐步下线）：
+        # - os: macos-15-intel
+        #   name: macOS x64
+        #   artifact: ffmpeg-macos-x64
+        #   bin: ffmpeg
+
+    steps:
+      # ─────────────────────── Windows：MSYS2 + MinGW-w64 静态工具链 ───────────────────────
+      - name: 安装 MSYS2 与 MinGW-w64 依赖（Windows）
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: |
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-pkg-config
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-libass
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-fontconfig
+            mingw-w64-x86_64-fribidi
+
+      - name: 下载并编译 FFmpeg（Windows）
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o ffmpeg.tar.xz \
+            "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+          mkdir -p src
+          tar -xJf ffmpeg.tar.xz -C src --strip-components=1
+          cd src
+          # --disable-everything 会连 program 和库一起关掉，因此下面白名单必须显式开启；
+          # png 编码器依赖 zlib；subtitles 滤镜依赖 libass，字体查找依赖 freetype/fontconfig。
+          ./configure \
+            --disable-everything \
+            --disable-doc \
+            --disable-debug \
+            --disable-autodetect \
+            --enable-ffmpeg \
+            --disable-ffplay \
+            --disable-ffprobe \
+            --enable-avformat \
+            --enable-avcodec \
+            --enable-avutil \
+            --enable-swscale \
+            --enable-swresample \
+            --enable-avfilter \
+            --enable-zlib \
+            --enable-protocol=file \
+            --enable-demuxer=mov,matroska \
+            --enable-decoder=h264,hevc \
+            --enable-parser=h264,hevc \
+            --enable-encoder=png \
+            --enable-muxer=image2 \
+            --enable-filter=subtitles \
+            --enable-libass \
+            --enable-libfreetype \
+            --enable-libfontconfig \
+            --enable-libfribidi \
+            --enable-static \
+            --disable-shared \
+            --pkg-config-flags=--static \
+            --extra-ldflags=-static
+          make -j"$(nproc)"
+          mkdir -p ../out
+          # strip 掉符号表，进一步压缩体积
+          strip -o ../out/ffmpeg.exe ffmpeg.exe
+
+      # ─────────────────────── macOS：Homebrew 依赖 ───────────────────────
+      - name: 安装 Homebrew 依赖（macOS）
+        if: runner.os == 'macOS'
+        run: brew install nasm pkg-config libass freetype fontconfig fribidi
+
+      - name: 下载并编译 FFmpeg（macOS）
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o ffmpeg.tar.xz \
+            "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+          mkdir -p src
+          tar -xJf ffmpeg.tar.xz -C src --strip-components=1
+          # Homebrew 的 pkgconfig 目录不在默认搜索路径中，需要显式加入
+          export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/opt/freetype/lib/pkgconfig:$(brew --prefix)/opt/fontconfig/lib/pkgconfig"
+          cd src
+          # 注意：macOS 链接器不支持 -static（无法生成全静态可执行文件），
+          # 这里通过 --pkg-config-flags=--static 让第三方库走静态 .a，系统库保持动态链接。
+          ./configure \
+            --disable-everything \
+            --disable-doc \
+            --disable-debug \
+            --disable-autodetect \
+            --enable-ffmpeg \
+            --disable-ffplay \
+            --disable-ffprobe \
+            --enable-avformat \
+            --enable-avcodec \
+            --enable-avutil \
+            --enable-swscale \
+            --enable-swresample \
+            --enable-avfilter \
+            --enable-zlib \
+            --enable-protocol=file \
+            --enable-demuxer=mov,matroska \
+            --enable-decoder=h264,hevc \
+            --enable-parser=h264,hevc \
+            --enable-encoder=png \
+            --enable-muxer=image2 \
+            --enable-filter=subtitles \
+            --enable-libass \
+            --enable-libfreetype \
+            --enable-libfontconfig \
+            --enable-libfribidi \
+            --enable-static \
+            --disable-shared \
+            --pkg-config-flags=--static
+          make -j"$(sysctl -n hw.ncpu)"
+          mkdir -p ../out
+          cp ffmpeg ../out/ffmpeg
+          # -x 只剥离本地符号，保留动态符号表
+          strip -x ../out/ffmpeg
+
+      # ─────────────────────── 通用：冒烟验证 + 上传 ───────────────────────
+      - name: 验证产物可执行
+        shell: bash
+        run: |
+          ./out/${{ matrix.bin }} -hide_banner -version
+          # 确认字幕滤镜已编入
+          ./out/${{ matrix.bin }} -hide_banner -filters 2>/dev/null | grep -w subtitles
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/${{ matrix.bin }}
+          if-no-files-found: error
+          retention-days: 30

@@ -59,7 +59,8 @@ jobs:
           HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
           set -euo pipefail
-          brew install nasm pkg-config libass freetype fontconfig fribidi autoconf automake libtool
+          brew install nasm pkg-config libass freetype fontconfig fribidi autoconf autoconf-archive automake libtool
+          export PATH="$(brew --prefix libtool)/libexec/gnubin:$PATH"
           # Homebrew 的动态库可与 .a 共存。将链接搜索限定在静态 triplet 的目录。
           vcpkg install --classic --triplet "$TRIPLET" --x-install-root="$RUNNER_TEMP/fflibs" \
             libass freetype 'fontconfig[core]' fribidi zlib

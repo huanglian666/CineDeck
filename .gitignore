@@ -8,6 +8,10 @@ CMakeCache.txt
 CMakeFiles/
 cmake-build-*/
 
+# macOS 调试符号包，以及误放在源码目录的可执行文件
+*.dSYM/
+c_core/test_ed2k
+
 # Rust 构建产物
 cinedeck_app/target/
 target/

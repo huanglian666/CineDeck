@@ -1,5 +1,4 @@
 #include "ed2k_calc.h"
-#include <assert.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -9,6 +8,56 @@
 
 #define ED2K_CHUNK_SIZE 9728000U
 #define DIGEST_SIZE 16U
+
+/* 不依赖 NDEBUG，Release 构建下同样会执行断言检查 */
+#define CHECK(cond)                                                     \
+    do                                                                  \
+    {                                                                   \
+        if (!(cond))                                                    \
+        {                                                               \
+            fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            return 1;                                                   \
+        }                                                               \
+    } while (0)
+
+/**
+ * @brief 将 32 位十六进制字符串解析为 16 字节摘要。
+ *
+ * @param hex 以 '\0' 结尾的 32 字符十六进制串
+ * @param out 16 字节输出缓冲区
+ * @return 0 表示解析成功；-1 表示格式非法
+ */
+static int digest_from_hex(const char *hex, uint8_t out[DIGEST_SIZE])
+{
+    if (!hex || strlen(hex) != DIGEST_SIZE * 2U)
+    {
+        return -1;
+    }
+
+    for (size_t i = 0; i < DIGEST_SIZE; ++i)
+    {
+        unsigned int value = 0;
+        if (sscanf(hex + (i * 2U), "%2x", &value) != 1)
+        {
+            return -1;
+        }
+        out[i] = (uint8_t)value;
+    }
+    return 0;
+}
+
+/**
+ * @brief 判断摘要是否等于给定的十六进制黄金值。
+ *
+ * @param digest 实际计算的 16 字节摘要
+ * @param hex 期望的 32 字符十六进制串
+ * @return true 表示一致
+ */
+static bool digest_equals_hex(const uint8_t digest[DIGEST_SIZE], const char *hex)
+{
+    uint8_t expected[DIGEST_SIZE];
+    return digest_from_hex(hex, expected) == 0 && memcmp(digest, expected, DIGEST_SIZE) == 0;
+}
 
 static void print_hex_inline(const uint8_t digest[16])
 {
@@ -158,16 +207,18 @@ int main(int argc, char **argv)
 {
     uint8_t digest[16] = {0};
 
-    assert(cinedeck_md4_digest(NULL, 0, digest) == 0);
+    CHECK(cinedeck_md4_digest(NULL, 0, digest) == CINEDECK_MD4_OK);
+    CHECK(digest_equals_hex(digest, "31d6cfe0d16ae931b73c59d7e0c089c0"));
     print_hex_line("MD4(\"\")", digest);
 
     const char *abc = "abc";
-    assert(cinedeck_md4_digest((const uint8_t *)abc, strlen(abc), digest) == 0);
+    CHECK(cinedeck_md4_digest((const uint8_t *)abc, strlen(abc), digest) == CINEDECK_MD4_OK);
+    CHECK(digest_equals_hex(digest, "a448017aaf21d8525fc10ae87aa6729d"));
     print_hex_line("MD4(\"abc\")", digest);
 
     uint8_t ed2k_single[16] = {0};
-    assert(cinedeck_ed2k_hash_from_chunk_digests(digest, 1, ed2k_single) == 0);
-    assert(memcmp(digest, ed2k_single, 16) == 0);
+    CHECK(cinedeck_ed2k_hash_from_chunk_digests(digest, 1, ed2k_single) == CINEDECK_ED2K_OK);
+    CHECK(memcmp(digest, ed2k_single, 16) == 0);
     print_hex_line("ED2K(1 chunk)", ed2k_single);
 
     uint8_t two_chunks[32];
@@ -175,12 +226,15 @@ int main(int argc, char **argv)
     memcpy(two_chunks + 16, digest, 16);
 
     uint8_t ed2k_multi[16] = {0};
-    assert(cinedeck_ed2k_hash_from_chunk_digests(two_chunks, 2, ed2k_multi) == 0);
+    CHECK(cinedeck_ed2k_hash_from_chunk_digests(two_chunks, 2, ed2k_multi) == CINEDECK_ED2K_OK);
+    CHECK(digest_equals_hex(ed2k_multi, "2590d1bff2958641e03185c7eb675780"));
     print_hex_line("ED2K(2 chunks)", ed2k_multi);
 
-    assert(cinedeck_md4_digest(NULL, 5, digest) != 0);
-    assert(cinedeck_ed2k_hash_from_chunk_digests(NULL, 1, ed2k_single) != 0);
-    assert(cinedeck_ed2k_hash_from_chunk_digests(digest, 0, ed2k_single) != 0);
+    uint8_t out_null_test[16] = {0};
+    CHECK(cinedeck_md4_digest(NULL, 0, NULL) == CINEDECK_MD4_ERR_NULL_OUT);
+    CHECK(cinedeck_md4_digest(NULL, 5, out_null_test) == CINEDECK_MD4_ERR_NULL_DATA);
+    CHECK(cinedeck_ed2k_hash_from_chunk_digests(NULL, 1, ed2k_single) == CINEDECK_ED2K_ERR_INVALID_ARG);
+    CHECK(cinedeck_ed2k_hash_from_chunk_digests(digest, 0, ed2k_single) == CINEDECK_ED2K_ERR_INVALID_ARG);
 
     printf("基础单元测试通过！\n");
 

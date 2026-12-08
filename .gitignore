@@ -1,6 +1,9 @@
 # vcpkg 项目级依赖目录
 vcpkg_installed/
 
+# 本地第三方依赖（通过 scripts/fetch_native_deps.sh 从 Release 附件下载）
+native_deps/
+
 # C / CMake 构建产物
 c_core/build/
 build/

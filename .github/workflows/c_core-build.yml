@@ -5,11 +5,13 @@ on:
     branches: [main, dev]
     paths:
       - 'c_core/**'
+      - 'native_deps/**'
       - 'vcpkg.json'
       - '.github/workflows/c_core-build.yml'
   pull_request:
     paths:
       - 'c_core/**'
+      - 'native_deps/**'
       - 'vcpkg.json'
       - '.github/workflows/c_core-build.yml'
   # 支持在 GitHub Actions 页面手动触发
@@ -32,13 +34,19 @@ jobs:
           # Apple Silicon（与本地开发环境一致的 arm64-osx triplet）
           - os: macos-latest
             triplet: arm64-osx
+            rust_triple: aarch64-apple-darwin
           # x64 Windows，static triplet 输出静态 .lib（静态 CRT /MT）
           - os: windows-latest
             triplet: x64-windows-static
+            rust_triple: x86_64-pc-windows-msvc
 
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+
+      - name: 下载 C 依赖包（MediaInfo / FFmpeg）
+        shell: bash
+        run: bash scripts/fetch_native_deps.sh
 
       - name: 缓存 vcpkg 编译产物
         uses: actions/cache@v4
@@ -94,33 +102,69 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             TEST_BIN="c_core/build/Release/test_ed2k.exe"
+            TEST_MI_BIN="c_core/build/Release/test_mediainfo.exe"
           else
             TEST_BIN="c_core/build/test_ed2k"
+            TEST_MI_BIN="c_core/build/test_mediainfo"
           fi
           "$TEST_BIN"
+          if [[ -f "$TEST_MI_BIN" ]]; then
+            "$TEST_MI_BIN"
+          else
+            echo "MediaInfo 测试程序未生成，跳过"
+          fi
 
-      - name: 打包静态库与头文件
+      - name: 打包 ED2K 与 MediaInfo 产物
         shell: bash
         run: |
-          PKG_DIR="c_core-${{ matrix.triplet }}"
-          mkdir -p "$PKG_DIR/include" "$PKG_DIR/lib"
-          # 项目头文件 + rhash 头文件（上层 Rust FFI 链接时同样需要）
-          cp -R c_core/include/. "$PKG_DIR/include/"
-          cp -R "vcpkg_installed/${{ matrix.triplet }}/include/." "$PKG_DIR/include/"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            cp c_core/build/Release/ed2k_calc.lib "$PKG_DIR/lib/"
-            cp "vcpkg_installed/${{ matrix.triplet }}/lib/rhash.lib" "$PKG_DIR/lib/"
-          else
-            cp c_core/build/libed2k_calc.a "$PKG_DIR/lib/"
-            cp "vcpkg_installed/${{ matrix.triplet }}/lib/librhash.a" "$PKG_DIR/lib/"
-          fi
-          echo "--- $PKG_DIR 产物清单 ---"
-          find "$PKG_DIR" -type f
+          PKG_ROOT="c_core-${{ matrix.rust_triple }}"
+          ED2K_DIR="$PKG_ROOT/ed2k"
+          MI_DIR="$PKG_ROOT/mediainfo"
+          mkdir -p "$ED2K_DIR/include" "$ED2K_DIR/lib" "$MI_DIR/include" "$MI_DIR/lib"
 
-      - name: 上传构建产物
+          # ---- ED2K：模块头文件 + rhash 头文件 ----
+          cp c_core/include/ed2k_calc.h "$ED2K_DIR/include/"
+          cp "vcpkg_installed/${{ matrix.triplet }}/include/rhash.h" "$ED2K_DIR/include/"
+          cp "vcpkg_installed/${{ matrix.triplet }}/include/rhash_torrent.h" "$ED2K_DIR/include/"
+
+          # ---- MediaInfo：模块头文件 ----
+          cp c_core/include/mediainfo_export.h "$MI_DIR/include/"
+
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            MI_PKG=$(ls -d native_deps/x86_64-pc-windows-msvc/mediainfo/MediaInfo_DLL_* | head -1)
+            # ED2K 静态库
+            cp c_core/build/Release/ed2k_calc.lib "$ED2K_DIR/lib/"
+            cp "vcpkg_installed/${{ matrix.triplet }}/lib/rhash.lib" "$ED2K_DIR/lib/"
+            # MediaInfo 静态封装库 + 运行时 DLL + 第三方头文件
+            cp c_core/build/Release/mediainfo_export.lib "$MI_DIR/lib/"
+            cp "$MI_PKG/MediaInfo.dll" "$MI_DIR/lib/"
+            cp "$MI_PKG/Developers/Source/MediaInfoDLL/MediaInfoDLL.h" "$MI_DIR/include/"
+          else
+            MI_ROOT="native_deps/aarch64-apple-darwin/mediainfo/MediaInfoLib"
+            # ED2K 静态库
+            cp c_core/build/libed2k_calc.a "$ED2K_DIR/lib/"
+            cp "vcpkg_installed/${{ matrix.triplet }}/lib/librhash.a" "$ED2K_DIR/lib/"
+            # MediaInfo 静态封装库 + 运行时 dylib + 第三方头文件
+            cp c_core/build/libmediainfo_export.a "$MI_DIR/lib/"
+            cp "$MI_ROOT/libmediainfo.0.dylib" "$MI_DIR/lib/"
+            cp "$MI_ROOT/Developpers/Include/MediaInfoDLL/MediaInfoDLL.h" "$MI_DIR/include/"
+          fi
+
+          echo "--- $PKG_ROOT 产物清单 ---"
+          find "$PKG_ROOT" -type f
+
+      - name: 上传 ED2K 产物
         uses: actions/upload-artifact@v4
         with:
-          name: c_core-${{ matrix.triplet }}
-          path: c_core-${{ matrix.triplet }}/
+          name: cinedeck-ed2k-${{ matrix.rust_triple }}
+          path: c_core-${{ matrix.rust_triple }}/ed2k/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传 MediaInfo 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinedeck-mediainfo-${{ matrix.rust_triple }}
+          path: c_core-${{ matrix.rust_triple }}/mediainfo/
           if-no-files-found: error
           retention-days: 30

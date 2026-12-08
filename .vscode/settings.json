@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "/Users/huanglian/Desktop/rust_code/cinedeck/c_core"
+    "cmake.sourceDirectory": "/Users/huanglian/Desktop/rust_code/cinedeck/c_core",
+    "C_Cpp.errorSquiggles": "enabled"
 }

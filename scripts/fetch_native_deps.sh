@@ -15,7 +15,8 @@ set -euo pipefail
 
 REPO="huanglian666/CineDeck"
 TAG="${CINEDECK_NATIVE_DEPS_TAG:-native-deps-v1}"
-ASSET="native_deps-v1.tar.gz"
+# Release tag 形如 native-deps-v1，对应附件名为 native_deps-v1.tar.gz
+ASSET="${CINEDECK_NATIVE_DEPS_ASSET:-native_deps-${TAG#native-deps-}.tar.gz}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="$ROOT/native_deps"

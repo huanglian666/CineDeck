@@ -185,7 +185,8 @@ static wchar_t *utf8_to_wide(const char *utf8_str)
         return NULL;
     }
 
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8_str, -1, wide_buf, wide_len) <= 0)
+    if (MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, utf8_str, -1, wide_buf, wide_len) <= 0)
     {
         free(wide_buf);
         return NULL;
@@ -285,7 +286,8 @@ static char *wide_to_utf8(const wchar_t *wide_str, size_t *out_len)
     }
 
 #if defined(_WIN32)
-    int utf8_len = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide_str, -1, NULL, 0, NULL, NULL);
+    int utf8_len = WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, wide_str, -1, NULL, 0, NULL, NULL);
     if (utf8_len <= 1)
     {
         return NULL;
@@ -297,7 +299,8 @@ static char *wide_to_utf8(const wchar_t *wide_str, size_t *out_len)
         return NULL;
     }
 
-    int converted = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide_str, -1, utf8_buf, utf8_len, NULL, NULL);
+    int converted = WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, wide_str, -1, utf8_buf, utf8_len, NULL, NULL);
     if (converted <= 1)
     {
         free(utf8_buf);
@@ -386,7 +389,8 @@ static char *wide_to_utf8(const wchar_t *wide_str, size_t *out_len)
  * @param out_txt_path  目标文件路径（UTF-8，非空）
  * @return mi_internal_status_t 中的内部返回码
  */
-static mi_internal_status_t write_report_to_file(const wchar_t *report_wide, const char *out_txt_path)
+static mi_internal_status_t write_report_to_file(
+    const wchar_t *report_wide, const char *out_txt_path)
 {
     if (!report_wide || report_wide[0] == L'\0' || !out_txt_path || out_txt_path[0] == '\0')
     {
